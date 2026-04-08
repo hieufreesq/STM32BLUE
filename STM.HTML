@@ -1,0 +1,675 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SensorLink — HC-05 Monitor</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&family=Syne:wght@400;600;800&display=swap');
+
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg: #0d0f14;
+    --surface: #161a22;
+    --card: #1c2130;
+    --border: rgba(255,255,255,0.07);
+    --border-glow: rgba(99,212,170,0.35);
+    --accent: #63d4aa;
+    --accent2: #5b9cf6;
+    --accent3: #f7a84a;
+    --warn: #ef6060;
+    --text: #e8eaf0;
+    --muted: #6b7280;
+    --mono: 'JetBrains Mono', monospace;
+    --sans: 'Syne', sans-serif;
+  }
+
+  body {
+    font-family: var(--sans);
+    background: var(--bg);
+    color: var(--text);
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+  }
+
+  /* ── Header ── */
+  header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 18px 32px;
+    border-bottom: 1px solid var(--border);
+    background: var(--surface);
+  }
+  .logo { display: flex; align-items: center; gap: 10px; }
+  .logo-dot {
+    width: 10px; height: 10px; border-radius: 50%;
+    background: var(--accent);
+    box-shadow: 0 0 8px var(--accent);
+    animation: pulse-dot 2s ease-in-out infinite;
+  }
+  @keyframes pulse-dot {
+    0%,100%{ opacity:1; transform:scale(1); }
+    50%{ opacity:0.5; transform:scale(0.7); }
+  }
+  .logo h1 { font-size: 18px; font-weight: 800; letter-spacing: -0.5px; color: var(--text); }
+  .logo span { font-family: var(--mono); font-size: 11px; color: var(--muted); margin-top: 1px; }
+
+  .status-bar { display: flex; align-items: center; gap: 12px; }
+  #conn-badge {
+    font-family: var(--mono); font-size: 11px; padding: 4px 12px;
+    border-radius: 20px; border: 1px solid var(--border);
+    background: rgba(255,255,255,0.03); color: var(--muted);
+    transition: all .3s;
+  }
+  #conn-badge.connected {
+    border-color: var(--border-glow); color: var(--accent);
+    background: rgba(99,212,170,0.08);
+  }
+  #conn-badge.error { border-color: rgba(239,96,96,0.4); color: var(--warn); }
+
+  button {
+    font-family: var(--sans); font-size: 13px; font-weight: 600;
+    padding: 8px 18px; border-radius: 8px; cursor: pointer;
+    border: 1px solid var(--border); transition: all .2s;
+  }
+  #btn-connect {
+    background: var(--accent); color: #0d0f14; border-color: var(--accent);
+  }
+  #btn-connect:hover { opacity: 0.85; }
+  #btn-connect:disabled { opacity: 0.4; cursor: not-allowed; }
+  #btn-disconnect {
+    background: transparent; color: var(--warn); border-color: rgba(239,96,96,0.4);
+    display: none;
+  }
+  #btn-disconnect:hover { background: rgba(239,96,96,0.1); }
+
+  /* ── Layout ── */
+  main {
+    flex: 1;
+    display: grid;
+    grid-template-columns: 1fr 1fr 1fr;
+    grid-template-rows: auto auto 1fr;
+    gap: 16px;
+    padding: 24px 32px;
+  }
+
+  /* ── Cards ── */
+  .card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 20px 22px;
+    position: relative;
+    overflow: hidden;
+  }
+  .card::before {
+    content: '';
+    position: absolute; top: 0; left: 0; right: 0;
+    height: 2px;
+  }
+  .card.green::before { background: linear-gradient(90deg, transparent, var(--accent), transparent); }
+  .card.blue::before  { background: linear-gradient(90deg, transparent, var(--accent2), transparent); }
+  .card.amber::before { background: linear-gradient(90deg, transparent, var(--accent3), transparent); }
+  .card.danger::before { background: linear-gradient(90deg, transparent, var(--warn), transparent); }
+
+  .card-label {
+    font-family: var(--mono); font-size: 10px; font-weight: 500;
+    letter-spacing: 1.5px; text-transform: uppercase; color: var(--muted);
+    margin-bottom: 10px;
+  }
+  .card-value {
+    font-family: var(--mono); font-size: 36px; font-weight: 700;
+    line-height: 1; color: var(--text); transition: color .3s;
+  }
+  .card-value .unit {
+    font-size: 14px; font-weight: 400; color: var(--muted);
+    margin-left: 4px;
+  }
+  .card-sub {
+    font-family: var(--mono); font-size: 11px; color: var(--muted);
+    margin-top: 8px;
+  }
+
+  /* Distance card spanning full width top */
+  .dist-card {
+    grid-column: 1 / -1;
+    display: flex;
+    align-items: center;
+    gap: 28px;
+  }
+  .dist-card .card-value { font-size: 52px; }
+  .dist-bar-wrap { flex: 1; }
+  .dist-bar-track {
+    height: 8px; border-radius: 4px;
+    background: rgba(255,255,255,0.06);
+    overflow: hidden;
+    position: relative;
+  }
+  .dist-bar-fill {
+    height: 100%; border-radius: 4px;
+    background: var(--accent);
+    transition: width .4s ease, background .3s;
+    width: 0%;
+  }
+  .dist-bar-fill.danger { background: var(--warn); }
+  .dist-bar-fill.warn   { background: var(--accent3); }
+  .dist-alert {
+    margin-top: 8px;
+    font-family: var(--mono); font-size: 11px;
+    padding: 4px 10px; border-radius: 6px;
+    display: inline-block;
+    background: rgba(239,96,96,0.12); color: var(--warn);
+    border: 1px solid rgba(239,96,96,0.3);
+    opacity: 0; transition: opacity .3s;
+  }
+  .dist-alert.visible { opacity: 1; }
+
+  /* Gauge visual */
+  .gauge-wrap { display: flex; flex-direction: column; align-items: center; }
+  .gauge-svg { width: 120px; height: 70px; }
+
+  /* Console */
+  .console-card { grid-column: 1 / -1; display: flex; flex-direction: column; }
+  .console-header {
+    display: flex; align-items: center; justify-content: space-between;
+    margin-bottom: 12px;
+  }
+  .console-title { font-family: var(--mono); font-size: 12px; font-weight: 500; color: var(--muted); letter-spacing: 1px; text-transform: uppercase; }
+  .console-actions { display: flex; gap: 8px; }
+  .btn-sm {
+    font-family: var(--mono); font-size: 11px; padding: 4px 10px;
+    border-radius: 6px; border: 1px solid var(--border);
+    background: transparent; color: var(--muted); cursor: pointer;
+  }
+  .btn-sm:hover { border-color: rgba(255,255,255,0.2); color: var(--text); }
+
+  #console-out {
+    font-family: var(--mono); font-size: 12px; line-height: 1.8;
+    background: rgba(0,0,0,0.35); border: 1px solid var(--border);
+    border-radius: 10px; padding: 14px 16px;
+    height: 220px; overflow-y: auto;
+    color: #a8b4c0;
+    white-space: pre-wrap; word-break: break-all;
+  }
+  #console-out::-webkit-scrollbar { width: 4px; }
+  #console-out::-webkit-scrollbar-track { background: transparent; }
+  #console-out::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.1); border-radius: 2px; }
+
+  .log-line { display: block; }
+  .log-line .ts  { color: var(--muted); margin-right: 8px; }
+  .log-line.data { color: var(--accent); }
+  .log-line.sys  { color: var(--accent2); }
+  .log-line.err  { color: var(--warn); }
+  .log-line.hist { color: var(--accent3); }
+
+  /* Send command row */
+  .send-row {
+    display: flex; gap: 8px; margin-top: 10px;
+  }
+  .send-row input {
+    flex: 1; font-family: var(--mono); font-size: 13px;
+    background: rgba(0,0,0,0.3); border: 1px solid var(--border);
+    color: var(--text); border-radius: 8px; padding: 8px 14px;
+    outline: none; transition: border-color .2s;
+  }
+  .send-row input:focus { border-color: rgba(99,212,170,0.4); }
+  .send-row input::placeholder { color: var(--muted); }
+  #btn-send {
+    background: rgba(99,212,170,0.1); color: var(--accent);
+    border-color: rgba(99,212,170,0.3); font-family: var(--mono); font-size: 12px;
+    padding: 8px 16px;
+  }
+  #btn-send:hover { background: rgba(99,212,170,0.2); }
+
+  /* Chart area */
+  .chart-card { grid-column: 1 / -1; }
+  #angle-canvas { width: 100%; height: 140px; display: block; }
+
+  /* Log history modal */
+  #log-modal {
+    display: none; position: fixed; inset: 0;
+    background: rgba(0,0,0,0.7); z-index: 100;
+    align-items: center; justify-content: center;
+  }
+  #log-modal.open { display: flex; }
+  .modal-inner {
+    background: var(--card); border: 1px solid var(--border);
+    border-radius: 16px; padding: 24px 28px; width: 520px; max-height: 70vh;
+    overflow-y: auto; position: relative;
+  }
+  .modal-inner h2 {
+    font-size: 15px; font-weight: 600; margin-bottom: 16px; color: var(--text);
+  }
+  .modal-close {
+    position: absolute; top: 16px; right: 18px;
+    background: none; border: none; color: var(--muted);
+    font-size: 18px; cursor: pointer;
+  }
+  #log-table { width: 100%; border-collapse: collapse; font-family: var(--mono); font-size: 12px; }
+  #log-table th, #log-table td { padding: 7px 10px; text-align: right; border-bottom: 1px solid var(--border); }
+  #log-table th { color: var(--muted); font-weight: 500; text-align: right; }
+  #log-table td:first-child, #log-table th:first-child { text-align: left; }
+
+  @media (max-width: 700px) {
+    main { grid-template-columns: 1fr; padding: 16px; gap: 12px; }
+    .dist-card { flex-direction: column; gap: 12px; }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="logo">
+    <div class="logo-dot" id="conn-dot" style="background:var(--muted);box-shadow:none"></div>
+    <div>
+      <h1>SensorLink</h1>
+      <span id="port-info">HC-05 Serial Monitor</span>
+    </div>
+  </div>
+  <div class="status-bar">
+    <span id="conn-badge">● Chưa kết nối</span>
+    <button id="btn-connect" onclick="connectSerial()">Kết nối cổng COM</button>
+    <button id="btn-disconnect" onclick="disconnectSerial()">Ngắt kết nối</button>
+    <button class="btn-sm" onclick="openLogModal()" style="padding:8px 14px;font-family:var(--sans);font-size:12px">Lịch sử log</button>
+  </div>
+</header>
+
+<main>
+  <!-- Distance card -->
+  <div class="card dist-card" id="dist-card-el" style="border-color: var(--border);">
+    <div class="card::before"></div>
+    <div>
+      <div class="card-label">Khoảng cách vật cản</div>
+      <div class="card-value" id="val-dist">—<span class="unit">cm</span></div>
+      <div class="card-sub" id="dist-status">Chờ dữ liệu…</div>
+      <div class="dist-alert" id="dist-alert">⚠ VẬT CẢN GẦN — &lt;= 30cm</div>
+    </div>
+    <div class="dist-bar-wrap">
+      <div style="font-family:var(--mono);font-size:10px;color:var(--muted);margin-bottom:6px;display:flex;justify-content:space-between">
+        <span>0 cm</span><span>150 cm</span>
+      </div>
+      <div class="dist-bar-track"><div class="dist-bar-fill" id="dist-bar"></div></div>
+      <div style="margin-top:10px;display:flex;gap:8px">
+        <span style="font-family:var(--mono);font-size:10px;color:var(--warn)">■ &lt;=30cm nguy hiểm</span>
+        <span style="font-family:var(--mono);font-size:10px;color:var(--accent3)">■ 30–80cm chú ý</span>
+        <span style="font-family:var(--mono);font-size:10px;color:var(--accent)">■ &gt;80cm an toàn</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Pitch -->
+  <div class="card blue" id="pitch-card">
+    <div class="card-label">Góc ngã trước/sau (Pitch)</div>
+    <div class="card-value" id="val-pitch">—<span class="unit">°</span></div>
+    <div class="gauge-wrap" style="margin-top:12px">
+      <svg class="gauge-svg" viewBox="0 0 120 70" id="gauge-pitch">
+        <path d="M10,65 A55,55 0 0,1 110,65" fill="none" stroke="rgba(255,255,255,0.06)" stroke-width="10" stroke-linecap="round"/>
+        <path d="M10,65 A55,55 0 0,1 110,65" fill="none" stroke="var(--accent2)" stroke-width="10" stroke-linecap="round"
+              stroke-dasharray="172.8" stroke-dashoffset="172.8" id="gauge-pitch-arc"/>
+        <line x1="60" y1="65" x2="60" y2="20" stroke="var(--text)" stroke-width="2" stroke-linecap="round" id="gauge-pitch-needle"
+              transform="rotate(0,60,65)" style="transition:transform .4s ease"/>
+      </svg>
+    </div>
+    <div class="card-sub" id="pitch-desc">Lên/xuống</div>
+  </div>
+
+  <!-- Roll -->
+  <div class="card green" id="roll-card">
+    <div class="card-label">Góc nghiêng trái/phải (Roll)</div>
+    <div class="card-value" id="val-roll">—<span class="unit">°</span></div>
+    <div class="gauge-wrap" style="margin-top:12px">
+      <svg class="gauge-svg" viewBox="0 0 120 70" id="gauge-roll">
+        <path d="M10,65 A55,55 0 0,1 110,65" fill="none" stroke="rgba(255,255,255,0.06)" stroke-width="10" stroke-linecap="round"/>
+        <path d="M10,65 A55,55 0 0,1 110,65" fill="none" stroke="var(--accent)" stroke-width="10" stroke-linecap="round"
+              stroke-dasharray="172.8" stroke-dashoffset="172.8" id="gauge-roll-arc"/>
+        <line x1="60" y1="65" x2="60" y2="20" stroke="var(--text)" stroke-width="2" stroke-linecap="round" id="gauge-roll-needle"
+              transform="rotate(0,60,65)" style="transition:transform .4s ease"/>
+      </svg>
+    </div>
+    <div class="card-sub">Nghiêng ngang</div>
+  </div>
+
+  <!-- Yaw -->
+  <div class="card amber" id="yaw-card">
+    <div class="card-label">Góc xoay (Yaw)</div>
+    <div class="card-value" id="val-yaw">—<span class="unit">°</span></div>
+    <div class="gauge-wrap" style="margin-top:12px">
+      <svg class="gauge-svg" viewBox="0 0 120 70" id="gauge-yaw">
+        <path d="M10,65 A55,55 0 0,1 110,65" fill="none" stroke="rgba(255,255,255,0.06)" stroke-width="10" stroke-linecap="round"/>
+        <path d="M10,65 A55,55 0 0,1 110,65" fill="none" stroke="var(--accent3)" stroke-width="10" stroke-linecap="round"
+              stroke-dasharray="172.8" stroke-dashoffset="172.8" id="gauge-yaw-arc"/>
+        <line x1="60" y1="65" x2="60" y2="20" stroke="var(--text)" stroke-width="2" stroke-linecap="round" id="gauge-yaw-needle"
+              transform="rotate(0,60,65)" style="transition:transform .4s ease"/>
+      </svg>
+    </div>
+    <div class="card-sub">Xoay trục thẳng đứng</div>
+  </div>
+
+  <!-- Chart -->
+  <div class="card chart-card blue">
+    <div class="card-label" style="margin-bottom:12px">Biểu đồ góc theo thời gian (50 mẫu)</div>
+    <canvas id="angle-canvas"></canvas>
+  </div>
+
+  <!-- Console -->
+  <div class="card console-card green">
+    <div class="console-header">
+      <div class="console-title">Raw serial output</div>
+      <div class="console-actions">
+        <button class="btn-sm" onclick="sendCmd('HISTORY')">Yêu cầu log</button>
+        <button class="btn-sm" onclick="sendCmd('CLEAR')">Xóa log</button>
+        <button class="btn-sm" onclick="clearConsole()">Xóa console</button>
+      </div>
+    </div>
+    <div id="console-out"></div>
+    <div class="send-row">
+      <input id="cmd-input" type="text" placeholder="Gửi lệnh thủ công (vd: HISTORY)…" onkeydown="if(event.key==='Enter')sendManual()">
+      <button id="btn-send" onclick="sendManual()">Gửi ↗</button>
+    </div>
+  </div>
+</main>
+
+<!-- Log history modal -->
+<div id="log-modal">
+  <div class="modal-inner">
+    <h2>Lịch sử IMU (EEPROM)</h2>
+    <button class="modal-close" onclick="closeLogModal()">✕</button>
+    <table id="log-table">
+      <thead><tr><th>#</th><th>Pitch (°)</th><th>Roll (°)</th><th>Yaw (°)</th></tr></thead>
+      <tbody id="log-tbody"><tr><td colspan="4" style="color:var(--muted);text-align:center;padding:20px">Chưa có dữ liệu — nhấn "Yêu cầu log"</td></tr></tbody>
+    </table>
+  </div>
+</div>
+
+<script>
+  // ── State ──────────────────────────────────────────
+  let port = null, reader = null, writer = null;
+  let buffer = '';
+  let logEntries = [];
+  const MAX_HIST = 50;
+  const pitchHist = [], rollHist = [], yawHist = [];
+  let chartCtx = null, chartW = 0, chartH = 0;
+
+  // ── Serial connect ─────────────────────────────────
+  async function connectSerial() {
+    if (!('serial' in navigator)) {
+      logSys('❌ Trình duyệt không hỗ trợ Web Serial API. Dùng Chrome / Edge nhé!', 'err');
+      return;
+    }
+    try {
+      port = await navigator.serial.requestPort();
+      await port.open({ baudRate: 9600 });
+      setBadge('connected', '● Đã kết nối');
+      document.getElementById('btn-connect').style.display = 'none';
+      document.getElementById('btn-disconnect').style.display = '';
+      document.getElementById('port-info').textContent = 'HC-05 @ 9600 baud';
+      document.getElementById('conn-dot').style.cssText = 'background:var(--accent);box-shadow:0 0 8px var(--accent)';
+      logSys('Kết nối thành công. Đang nhận dữ liệu…', 'sys');
+      writer = port.writable.getWriter();
+      readLoop();
+    } catch(e) {
+      if (e.name !== 'NotFoundError') logSys('Lỗi: ' + e.message, 'err');
+    }
+  }
+
+  async function disconnectSerial() {
+    try {
+      if (reader) { await reader.cancel(); reader = null; }
+      if (writer) { writer.releaseLock(); writer = null; }
+      if (port)   { await port.close(); port = null; }
+    } catch(e) {}
+    setBadge('', '● Chưa kết nối');
+    document.getElementById('btn-connect').style.display = '';
+    document.getElementById('btn-disconnect').style.display = 'none';
+    document.getElementById('port-info').textContent = 'HC-05 Serial Monitor';
+    document.getElementById('conn-dot').style.cssText = 'background:var(--muted);box-shadow:none';
+    logSys('Đã ngắt kết nối.', 'sys');
+  }
+
+  async function readLoop() {
+    const decoder = new TextDecoder();
+    try {
+      while (port && port.readable) {
+        reader = port.readable.getReader();
+        try {
+          while (true) {
+            const { value, done } = await reader.read();
+            if (done) break;
+            buffer += decoder.decode(value, { stream: true });
+            let nl;
+            while ((nl = buffer.indexOf('\n')) !== -1) {
+              const line = buffer.slice(0, nl).trim();
+              buffer = buffer.slice(nl + 1);
+              if (line) handleLine(line);
+            }
+          }
+        } finally { reader.releaseLock(); }
+      }
+    } catch(e) {
+      if (port) logSys('Mất kết nối: ' + e.message, 'err');
+    }
+  }
+
+  // ── Line parser ─────────────────────────────────────
+  function handleLine(line) {
+    const ts = new Date().toLocaleTimeString('vi-VN');
+    logRaw(ts, line);
+
+    if (line.startsWith('DATA,')) {
+      const p = line.split(',');
+      if (p.length === 5) {
+        const dist  = parseFloat(p[1]);
+        const pitch = parseFloat(p[2]);
+        const roll  = parseFloat(p[3]);
+        const yaw   = parseFloat(p[4]);
+        updateDist(dist);
+        updateAngle('pitch', pitch);
+        updateAngle('roll', roll);
+        updateAngle('yaw', yaw);
+        pushChart(pitch, roll, yaw);
+      }
+      return;
+    }
+    if (line.startsWith('LOG:')) {
+      const p = line.slice(4).split(',');
+      if (p.length === 4) {
+        const idx = parseInt(p[0]);
+        logEntries[idx] = { pitch: parseFloat(p[1]), roll: parseFloat(p[2]), yaw: parseFloat(p[3]) };
+        renderLogTable();
+      }
+      return;
+    }
+    if (line === 'BOOT')  logSys('🔄 STM32 đã khởi động', 'sys');
+    if (line === 'NO_LOG') logSys('Không có log nào trong EEPROM', 'sys');
+    if (line === 'LOG_CLEARED') { logEntries = []; renderLogTable(); logSys('Log đã xóa.', 'sys'); }
+    if (line.startsWith('LOG_COUNT:')) logSys('Tổng log: ' + line.slice(10), 'sys');
+  }
+
+  // ── UI updaters ──────────────────────────────────────
+  function updateDist(d) {
+    const el = document.getElementById('val-dist');
+    const bar = document.getElementById('dist-bar');
+    const alert = document.getElementById('dist-alert');
+    const status = document.getElementById('dist-status');
+    el.innerHTML = (d > 500 ? '∞' : d.toFixed(1)) + '<span class="unit">cm</span>';
+    const pct = Math.min(d / 150 * 100, 100);
+    bar.style.width = pct + '%';
+    if (d <= 30) {
+      bar.className = 'dist-bar-fill danger';
+      alert.className = 'dist-alert visible';
+      status.textContent = '⚠ VẬT CẢN RẤT GẦN — đèn PC13 sáng';
+      status.style.color = 'var(--warn)';
+    } else if (d <= 80) {
+      bar.className = 'dist-bar-fill warn';
+      alert.className = 'dist-alert';
+      status.textContent = 'Khoảng cách an toàn vừa phải';
+      status.style.color = 'var(--accent3)';
+    } else {
+      bar.className = 'dist-bar-fill';
+      alert.className = 'dist-alert';
+      status.textContent = 'Không có vật cản gần';
+      status.style.color = 'var(--accent)';
+    }
+  }
+
+  function updateAngle(axis, val) {
+    const id = { pitch:'val-pitch', roll:'val-roll', yaw:'val-yaw' }[axis];
+    document.getElementById(id).innerHTML = val.toFixed(1) + '<span class="unit">°</span>';
+    // Needle: map -90..90 → rotate -90..90 around center
+    const clamp = Math.max(-90, Math.min(90, val));
+    document.getElementById('gauge-' + axis + '-needle').setAttribute('transform', `rotate(${clamp},60,65)`);
+    // Arc: 172.8 is full semicircle, map 0-180 degrees
+    const arc = document.getElementById('gauge-' + axis + '-arc');
+    const normPct = (clamp + 90) / 180;
+    arc.setAttribute('stroke-dashoffset', (172.8 - normPct * 172.8).toFixed(1));
+  }
+
+  // ── Chart ────────────────────────────────────────────
+  function pushChart(p, r, y) {
+    pitchHist.push(p); rollHist.push(r); yawHist.push(y);
+    if (pitchHist.length > MAX_HIST) { pitchHist.shift(); rollHist.shift(); yawHist.shift(); }
+    drawChart();
+  }
+
+  function initCanvas() {
+    const c = document.getElementById('angle-canvas');
+    const rect = c.getBoundingClientRect();
+    c.width = rect.width * devicePixelRatio;
+    c.height = 140 * devicePixelRatio;
+    chartCtx = c.getContext('2d');
+    chartW = c.width; chartH = c.height;
+  }
+
+  function drawChart() {
+    if (!chartCtx) initCanvas();
+    const ctx = chartCtx;
+    const W = chartW, H = chartH;
+    ctx.clearRect(0, 0, W, H);
+
+    // Grid
+    ctx.strokeStyle = 'rgba(255,255,255,0.05)';
+    ctx.lineWidth = 1;
+    for (let g = 0; g <= 4; g++) {
+      const y = H * g / 4;
+      ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke();
+    }
+
+    // Center line
+    ctx.strokeStyle = 'rgba(255,255,255,0.12)';
+    ctx.setLineDash([4,4]);
+    ctx.beginPath(); ctx.moveTo(0, H/2); ctx.lineTo(W, H/2); ctx.stroke();
+    ctx.setLineDash([]);
+
+    const drawLine = (data, color) => {
+      if (data.length < 2) return;
+      ctx.beginPath();
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 2 * devicePixelRatio;
+      data.forEach((v, i) => {
+        const x = (i / (MAX_HIST - 1)) * W;
+        const y = H/2 - (v / 90) * (H/2) * 0.9;
+        i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+      });
+      ctx.stroke();
+    };
+
+    drawLine(pitchHist, '#5b9cf6');
+    drawLine(rollHist,  '#63d4aa');
+    drawLine(yawHist,   '#f7a84a');
+
+    // Legend
+    ctx.font = `${10 * devicePixelRatio}px JetBrains Mono, monospace`;
+    [['Pitch', '#5b9cf6', 20], ['Roll', '#63d4aa', 80], ['Yaw', '#f7a84a', 130]].forEach(([label, c, x]) => {
+      ctx.fillStyle = c;
+      ctx.fillRect(x * devicePixelRatio, 8 * devicePixelRatio, 12 * devicePixelRatio, 3 * devicePixelRatio);
+      ctx.fillStyle = 'rgba(200,210,220,0.7)';
+      ctx.fillText(label, (x + 16) * devicePixelRatio, 13 * devicePixelRatio);
+    });
+  }
+
+  // ── Console ──────────────────────────────────────────
+  function logRaw(ts, line) {
+    const out = document.getElementById('console-out');
+    const span = document.createElement('span');
+    span.className = 'log-line ' + (line.startsWith('DATA,') ? 'data' : line.startsWith('LOG') ? 'hist' : 'sys');
+    span.innerHTML = `<span class="ts">[${ts}]</span>${escHtml(line)}`;
+    out.appendChild(span);
+    out.appendChild(document.createTextNode('\n'));
+    out.scrollTop = out.scrollHeight;
+    // Limit lines
+    while (out.childNodes.length > 300) out.removeChild(out.firstChild);
+  }
+
+  function logSys(msg, cls = 'sys') {
+    const out = document.getElementById('console-out');
+    const span = document.createElement('span');
+    const ts = new Date().toLocaleTimeString('vi-VN');
+    span.className = 'log-line ' + cls;
+    span.innerHTML = `<span class="ts">[${ts}]</span>${escHtml(msg)}`;
+    out.appendChild(span);
+    out.appendChild(document.createTextNode('\n'));
+    out.scrollTop = out.scrollHeight;
+  }
+
+  function clearConsole() { document.getElementById('console-out').innerHTML = ''; }
+
+  function escHtml(s) {
+    return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+  }
+
+  // ── Commands ──────────────────────────────────────────
+  async function sendCmd(cmd) {
+    if (!writer) { logSys('Chưa kết nối!', 'err'); return; }
+    const enc = new TextEncoder();
+    await writer.write(enc.encode(cmd + '\n'));
+    logSys('→ Gửi: ' + cmd, 'sys');
+  }
+
+  function sendManual() {
+    const inp = document.getElementById('cmd-input');
+    const val = inp.value.trim();
+    if (!val) return;
+    sendCmd(val);
+    inp.value = '';
+  }
+
+  // ── Log modal ─────────────────────────────────────────
+  function openLogModal()  { document.getElementById('log-modal').className = 'open'; }
+  function closeLogModal() { document.getElementById('log-modal').className = ''; }
+
+  function renderLogTable() {
+    const tbody = document.getElementById('log-tbody');
+    if (!logEntries.length) {
+      tbody.innerHTML = '<tr><td colspan="4" style="color:var(--muted);text-align:center;padding:20px">Không có log</td></tr>';
+      return;
+    }
+    tbody.innerHTML = logEntries.map((e, i) =>
+      `<tr><td style="color:var(--muted)">${i}</td><td>${e.pitch.toFixed(2)}</td><td>${e.roll.toFixed(2)}</td><td>${e.yaw.toFixed(2)}</td></tr>`
+    ).join('');
+  }
+
+  // ── Badge helper ──────────────────────────────────────
+  function setBadge(cls, text) {
+    const b = document.getElementById('conn-badge');
+    b.className = cls;
+    b.textContent = text;
+  }
+
+  // ── Init ──────────────────────────────────────────────
+  window.addEventListener('load', () => {
+    initCanvas();
+    logSys('SensorLink khởi động. Nhấn "Kết nối cổng COM" để bắt đầu.', 'sys');
+    if (!('serial' in navigator)) {
+      logSys('⚠ Trình duyệt này không hỗ trợ Web Serial. Vui lòng dùng Chrome hoặc Edge!', 'err');
+    }
+  });
+  window.addEventListener('resize', () => { initCanvas(); drawChart(); });
+  document.getElementById('log-modal').addEventListener('click', e => {
+    if (e.target === document.getElementById('log-modal')) closeLogModal();
+  });
+</script>
+</body>
+</html>
